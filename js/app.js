@@ -196,12 +196,12 @@ const freeSel=(iso,mk)=>S.freeSel[fkey(iso,mk)]||[];
 /* kcal del pasto libero: quelle segnate nel diario, altrimenti la tua scelta, altrimenti la stima */
 function freeK(iso,mk){const l=dLog(iso).filter(e=>e.m===mk&&!e.skip);if(l.length)return l.reduce((a,e)=>a+(+e.k||0),0);if(l.length===0&&dLog(iso).some(e=>e.m===mk&&e.skip))return 0;
  const sel=freeSel(iso,mk);return sel.length?sel.reduce((a,x)=>a+(+x.k||0),0):FREE_DEF.k;}
-function freeRow(iso,mk,fut){const sel=freeSel(iso,mk),eaten=dLog(iso).some(e=>e.m===mk&&!e.skip),tot=sel.reduce((a,x)=>a+(+x.k||0),0),has=new Set(sel.map(x=>x.n));
- return`<div class="row free" data-fiso="${iso}" data-fmk="${mk}"><p>Pasto libero, goditelo 🙂 ${eaten?'Nel diario c\'è quello che hai segnato qui sotto: se hai mangiato altro aggiungilo dal menu.':sel.length?`Previsto: <b>≈ ${Math.round(tot)} kcal</b>.`:`Per il conto della giornata conto <b>≈ ${FREE_DEF.k} kcal</b> (una pizza e una bibita zero): scegli qui sotto cosa pensi di mangiare.`}</p>
+function freeRow(iso,mk,fut){const sel=freeSel(iso,mk),eaten=dLog(iso).some(e=>e.m===mk&&!e.skip),tot=sel.reduce((a,x)=>a+(+x.k||0),0),has=new Set((eaten?dLog(iso).filter(e=>e.m===mk&&!e.skip):sel).map(x=>x.n));
+ return`<div class="row free" data-fiso="${iso}" data-fmk="${mk}"><p>Pasto libero, goditelo 🙂 ${eaten?'Nel diario c\'è quello che hai segnato qui sotto: tocca un piatto del menu per aggiungerlo o toglierlo.':!fut&&!sel.length?'Tocca qui sotto quello che hai mangiato: entra subito nel diario e nel totale della giornata.':sel.length?`Previsto: <b>≈ ${Math.round(tot)} kcal</b>.`:`Per il conto della giornata conto <b>≈ ${FREE_DEF.k} kcal</b> (una pizza e una bibita zero): scegli qui sotto cosa pensi di mangiare.`}</p>
   ${sel.length?`<ul class="log fsel">${sel.map((x,i)=>`<li><span>${esc(x.n)}</span><b>${Math.round(x.k)} kcal</b><button class="x" data-fdel="${i}" aria-label="Togli">×</button></li>`).join('')}</ul>`:''}
   <details class="fmenu"${sel.length||eaten?'':' open'}><summary>🍽️ Scegli dal menu</summary>${FREE_MENU.map(([g,l])=>`<div class="fg"><small>${g}</small><div class="alts">${l.map(([n,k])=>`<button class="pill${has.has(n)?' on':''}" data-fadd="${esc(n)}" data-fk="${k}">${esc(n)}<small>${k}</small></button>`).join('')}</div></div>`).join('')}
    <div class="dadd fown"><input data-fn placeholder="Altro piatto (es. Tagliata al ristorante)" autocomplete="off"><input type="number" inputmode="decimal" min="0" step="any" data-fkc placeholder="kcal"><button class="btn sm" data-fown>+</button></div><small class="hint">Se non sai le kcal di un piatto del ristorante, scrivi il nome: se lo trovo nella banca dati le metto io (per 100 g ne conto 300 g).</small></details>
-  ${fut||eaten?'':`<button class="btn line sm" data-freg>✓ Segna nel diario${sel.length?'':' la stima'}</button>`}</div>`;}
+  ${fut||eaten?'':`<button class="btn ${sel.length?'':'line '}sm" data-freg>✓ ${sel.length?'L\'ho mangiato: segna nel diario':'Segna nel diario la stima'}</button>`}</div>`;}
 function dayRange(d,iso){let t=[0,0];MEALS.forEach(([mk])=>(d.meals[mk]||[]).forEach((c,i)=>{if(c.free){const k=freeK(iso,mk);t[0]+=k;t[1]+=k;return;}const k=compK(c,S.picks[pkey(iso,mk,i)]);t[0]+=k[0];t[1]+=k[1];}));return t;}
 const CKS='<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
 function renderPlan(){
@@ -237,7 +237,7 @@ function renderPlan(){
   }).join('');
   /* totale del pasto con quello che hai scelto o spuntato, più gli alimenti segnati a mano (fuori piano) */
   const xE=log.filter(e=>e.m===mk&&!e.pl&&!e.skip),xK=xE.reduce((a,e)=>a+(+e.k||0),0),oK=xE.filter(e=>e.off).reduce((a,e)=>a+(+e.k||0),0),skp=log.some(e=>e.m===mk&&e.skip);
-  const tot=!free&&!skp&&(sK||xK)?`<small class="mtot">${fut?'Con le tue scelte':'Mangiato'}: <b>${Math.round(sK+xK)} kcal</b>${oK?` (${Math.round(oK)} fuori piano)`:''}</small>`:'';
+  const tot=!skp&&(sK||xK)?`<small class="mtot">${fut?'Con le tue scelte':'Mangiato'}: <b>${Math.round(sK+xK)} kcal</b>${oK?` (${Math.round(oK)} fuori piano)`:''}</small>`:'';
   return`<article class="meal ${free?'is-free':''}"><header><div><h3><span>${esc(ic||'')}</span>${esc(mn)}</h3>${free?'':`<small class="mk">${rFmt(mK)} · ${nAlt?'scegli 1 per voce':nIt===1?'1 alimento':nIt+' alimenti'}</small>`}${tot}</div>${free?'':`<button class="btn ghost sm" data-recipe="${mk}">✨ Ricetta</button>`}</header>${rows}${mealLog(iso,mk,free,log,fut)}</article>`;
  }).join('');
 }
@@ -734,13 +734,17 @@ function delStart(from){const e=PERIODS.find(x=>x.from===from);if(!e||PERIODS.le
 function freeAct(b){const w=b.closest('[data-fiso]'),iso=w.dataset.fiso,mk=w.dataset.fmk,k=fkey(iso,mk),sel=(S.freeSel[k]=S.freeSel[k]||[]);
  const eaten=dLog(iso).some(e=>e.m===mk&&!e.skip);
  /* già nel diario: il menu aggiunge direttamente lì (al posto della stima generica) */
- const toDiary=x=>{S.diary[iso]=dLog(iso).filter(e=>!(e.m===mk&&e.n===FREE_DEF.n)).concat([{m:mk,n:x.n,k:x.k,lib:1}]);snapDay(iso);save();rerender();toast('Aggiunto al diario');};
- if(eaten&&b.dataset.fadd!=null){toDiary({n:b.dataset.fadd,k:+b.dataset.fk});return;}
+ /* oggi e giorni passati: il menu va direttamente nel diario (tocca di nuovo per togliere); giorni futuri: è una previsione */
+ const now=iso<=todayIso();
+ const toDiary=(x,tog)=>{const l=dLog(iso),i=tog?l.findIndex(e=>e.m===mk&&e.lib&&e.n===x.n):-1;
+  const nl=i>=0?l.filter((_,j)=>j!==i):l.filter(e=>!(e.m===mk&&e.n===FREE_DEF.n)).concat([{m:mk,n:x.n,k:x.k,lib:1}]);
+  if(nl.length)S.diary[iso]=nl;else delete S.diary[iso];snapDay(iso);save();const op=$('.fmenu',w)&&$('.fmenu',w).open;rerender();if(op){const nw=$(`[data-fiso="${iso}"][data-fmk="${mk}"] .fmenu`);if(nw)nw.open=true;}toast(i>=0?'Tolto dal diario':'Aggiunto al diario');};
+ if((eaten||now&&!sel.length)&&b.dataset.fadd!=null){if(!sel.length)delete S.freeSel[k];toDiary({n:b.dataset.fadd,k:+b.dataset.fk},true);return;}
  if(b.dataset.fadd!=null){const i=sel.findIndex(x=>x.n===b.dataset.fadd);if(i>=0)sel.splice(i,1);else sel.push({n:b.dataset.fadd,k:+b.dataset.fk});}
  if(b.dataset.fdel!=null)sel.splice(+b.dataset.fdel,1);
  if(b.dataset.fown!=null){const n=$('[data-fn]',w).value.trim();let kc=parseFloat(String($('[data-fkc]',w).value).replace(',','.'));if(!n){$('[data-fn]',w).focus();return;}
   if(!(kc>=0)){const e=foodBest(n);const per=e&&typeof e.k==='number'?e.k:null;if(per==null){toast('Non conosco questo piatto: scrivi le kcal');$('[data-fkc]',w).focus();return;}kc=Math.round(per*3);}
-  if(eaten){toDiary({n,k:kc});return;}sel.push({n,k:kc});}
+  if(eaten||now&&!sel.length){if(!sel.length)delete S.freeSel[k];toDiary({n,k:kc});return;}sel.push({n,k:kc});}
  if(b.dataset.freg!=null){const add=(sel.length?sel:[FREE_DEF]).map(x=>({m:mk,n:x.n,k:x.k,lib:1}));S.diary[iso]=dLog(iso).filter(e=>e.m!==mk||e.pl).concat(add);snapDay(iso);toast('Pasto libero segnato nel diario');}
  if(!sel.length)delete S.freeSel[k];
  if(b.dataset.fadd==null&&b.dataset.fdel==null&&b.dataset.freg==null&&b.dataset.fown==null)return;
@@ -1381,4 +1385,4 @@ $('#credits').textContent=PLAN.credits||(PLAN.author?'Piano alimentare elaborato
 $('#xtraInfo').hidden=!XTRA.length;
 if(XTRA.length)$('#xtraInfo').innerHTML=`A colazione trovi sempre anche ${XTRA.map(x=>x.info||`<b>${esc(x.name)}</b>`).join(' e ')}: le quantità sono calcolate per avere le stesse calorie, in media, delle alternative previste quel giorno.`;
 bootDone();
-window.app={MS,REP,ctxAt,planIdAt,PERIODS,PLANS,PLAN_REC,checkPrefs,activatePlan,PLAN,PREFS,DAYS,MEALS,S,setTab,renderDays,renderPlan,shopText,shopItems,genRecipe,autoPicks,pkey,save,regMeal,mealState,todayIso,addDays,dayOf};
+window.app={setDayPlan,MS,REP,ctxAt,planIdAt,PERIODS,PLANS,PLAN_REC,checkPrefs,activatePlan,PLAN,PREFS,DAYS,MEALS,S,setTab,renderDays,renderPlan,shopText,shopItems,genRecipe,autoPicks,pkey,save,regMeal,mealState,todayIso,addDays,dayOf};
